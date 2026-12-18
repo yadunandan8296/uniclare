@@ -1,18 +1,30 @@
-name: Inspect repo
+name: Repack APK
 
 on: workflow_dispatch
 
 jobs:
-  inspect:
+  repack:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - name: Show structure
+
+      - name: Zip into APK
         run: |
-          echo "=== ROOT ==="
-          ls -la
-          echo "=== KEY FILES (any depth) ==="
-          find . -type f \( -name pubspec.yaml -o -name package.json -o -name build.gradle \
-            -o -name build.gradle.kts -o -name AndroidManifest.xml -o -name index.html \
-            -o -name requirements.txt -o -name app.json -o -name capacitor.config.* \) \
-            -not -path '*/node_modules/*' -not -path './.git/*'
+          zip -X -0 unsigned.apk resources.arsc
+          zip -r -X unsigned.apk . -x ".git/*" ".github/*" "unsigned.apk"
+
+      - name: Align and sign
+        run: |
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          $BT/zipalign -f -p 4 unsigned.apk aligned.apk
+          keytool -genkeypair -keystore debug.jks -alias key -keyalg RSA \
+            -keysize 2048 -validity 10000 -storepass android -keypass android \
+            -dname "CN=Debug"
+          $BT/apksigner sign --ks debug.jks --ks-pass pass:android \
+            --out uniclare.apk aligned.apk
+          $BT/apksigner verify uniclare.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: uniclare-apk
+          path: uniclare.apk
